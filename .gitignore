@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+*.log
+config.json
+.env
+.env.*
+.paimon-tmp/
+.paimon-preload/
+prefix/
+runtimes/

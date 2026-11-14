@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Genshin Impact
+GenericName=Лаунчер Paimon
+Comment=Запуск Genshin Impact через Proton
+Exec=@EXEC@
+Icon=io.github.paimon.Launcher
+Categories=Game;
+Keywords=genshin;hoyoverse;proton;
+StartupNotify=true
