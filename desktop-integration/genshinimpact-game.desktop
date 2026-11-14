@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Genshin Impact
+Comment=Значок запущенной игры Genshin Impact
+Exec=true
+Icon=io.github.paimon.Launcher
+Terminal=false
+Type=Application
+NoDisplay=true
+StartupWMClass=steam_app_0
+Categories=Game;
