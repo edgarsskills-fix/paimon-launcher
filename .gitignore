@@ -9,3 +9,11 @@ config.json
 .paimon-preload/
 prefix/
 runtimes/
+dist/
+.local/
+.config/
+.state/
+backups/
+background
+*.pem
+*.key

@@ -1,7 +1,15 @@
 # Paimon Launcher
 
-Резервная копия рабочей версии **Paimon 0.3.0** для запуска Genshin Impact на Linux.
-Снимок сохранён 15 ноября 2026 года.
+Нативный лаунчер **Genshin Impact для Linux** на Python, GTK4 и libadwaita:
+установка, обновление, проверка файлов и запуск через Proton и Steam Linux Runtime.
+
+[English](README.en.md) · [Скачать](https://github.com/edgarsskills-fix/paimon-launcher/releases) · [Сообщить об ошибке](https://github.com/edgarsskills-fix/paimon-launcher/issues/new/choose)
+
+Независимый проект, не официальный продукт HoYoverse. Проверенная версия —
+**Paimon 0.3.0**, CachyOS x86_64. Нужен **Python ≥ 3.14** для `compression.zstd`.
+Другие дистрибутивы и конфигурации Proton пока не считаются проверенными.
+
+Рабочий снимок приложения сохранён 15 ноября 2026 года.
 
 Три Python-модуля, установщик, скрипт удаления, шаблон ярлыка и иконка сохранены
 без изменений. Python-модули и иконка побайтно сверены с установленной версией.
@@ -25,7 +33,7 @@ Runtime, устанавливает и обновляет файлы игры ч
 Это приложение на Python: отдельная компиляция исполняемого файла не требуется.
 Архив релиза содержит готовые к установке исходные файлы.
 
-## Восстановление на Arch / CachyOS
+## Установка на Arch / CachyOS
 
 1. Установите зависимости:
 
@@ -33,21 +41,20 @@ Runtime, устанавливает и обновляет файлы игры ч
    sudo pacman -S --needed python python-gobject python-numpy gtk4 libadwaita
    ```
 
-2. Клонируйте этот приватный репозиторий через авторизованный GitHub CLI:
+2. Клонируйте исходники:
 
    ```sh
-   gh repo clone edgarsskills-fix/paimon-launcher
+   git clone https://github.com/edgarsskills-fix/paimon-launcher.git
    cd paimon-launcher
    ```
 
    Либо скачайте и распакуйте архив из Releases, затем перейдите в его каталог.
 
-3. Проверьте исходные файлы и выполните оригинальный установщик:
+3. Проверьте исходные файлы и выполните установку для текущего пользователя:
 
    ```sh
    sha256sum -c SNAPSHOT.sha256
-   mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-   sh install.sh
+   sh setup.sh
    ```
 
 4. Запустите **Genshin Impact** из меню приложений или выполните:
@@ -58,6 +65,12 @@ Runtime, устанавливает и обновляет файлы игры ч
 
 Для запуска игры нужна установленная версия Proton. Путь к игре и Proton
 выбираются в настройках лаунчера. GameMode и MangoHud используются опционально.
+
+`sh setup.sh --check` только проверяет зависимости и контрольные суммы.
+`setup.sh` подготавливает каталоги, вызывает сохранённый оригинальный `install.sh`
+и устанавливает уведомления о лицензиях. Приложение и исходный установщик
+не редактировались. Запускайте установку без sudo.
+Игра загружается с серверов HoYoverse, Steam Linux Runtime — с серверов Valve.
 
 Рабочее окружение при сохранении снимка: CachyOS, Python 3.14.9, PyGObject 3.58.1,
 NumPy 2.5.4, GTK 4.24.1, libadwaita 1.10.0. Модули используют
@@ -107,3 +120,23 @@ update-desktop-database "${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 может использоваться и другими играми Proton без Steam App ID; при изменении
 способа запуска класс окна следует проверить через `xprop WM_CLASS`.
 Оригинальный архив релиза v0.3.0 сохранён отдельно без этого дополнения.
+
+## Удаление
+
+```sh
+sh uninstall.sh
+```
+
+Исходный скрипт удаляет программу, сохраняя настройки, Wine-префикс и игру.
+Дополнительную привязку иконки игры, если вы устанавливали её вручную, удаляют отдельно.
+
+## Лицензия и участие
+
+Собственный код — [MIT](LICENSE). `hpatch.py` реализован по HDiffPatch;
+уведомление upstream сохранено в [licenses/HDiffPatch-MIT.txt](licenses/HDiffPatch-MIT.txt).
+Графика Genshin Impact не входит в MIT-лицензию лаунчера.
+Полный список: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Для изменений см. [CONTRIBUTING.md](CONTRIBUTING.md), для сообщений о безопасности —
+[SECURITY.md](SECURITY.md). Перед отправкой журналов уберите личные пути,
+данные аккаунтов и подписанные ссылки загрузки.

@@ -1,0 +1,34 @@
+name: Ошибка / Bug report
+description: Воспроизводимая проблема с приложением
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Приложите только относящиеся к ошибке данные. Уберите из журналов токены,
+        адреса аккаунтов и личные пути. Ошибки безопасности: см. SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Версия приложения
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Окружение
+      description: Дистрибутив, версия Python, GTK/libadwaita, Wayland/X11 и используемая версия Proton.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Как повторить
+      description: Шаги, ожидаемое поведение и фактический результат.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Журнал или снимок экрана
+      description: Проверьте содержимое перед отправкой; не публикуйте полный профиль пользователя.

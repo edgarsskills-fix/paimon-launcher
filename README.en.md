@@ -1,0 +1,59 @@
+# Paimon Launcher
+
+A native Genshin Impact launcher for Linux, built with Python, GTK4 and libadwaita.
+
+[Русский](README.md) · [Downloads](https://github.com/edgarsskills-fix/paimon-launcher/releases)
+
+Installs, updates, preloads and verifies game files through HoYoPlay/Sophon, then
+launches the game with Proton and Steam Linux Runtime. GameMode and MangoHud are
+optional. The application appears as **Genshin Impact** in the desktop menu.
+
+This is an independent project, not an official HoYoverse product. Game files,
+Proton, user accounts and Wine prefixes are not included in the repository.
+
+## Requirements and install
+
+Python >= 3.14 is required for `compression.zstd`, plus PyGObject, NumPy, GTK4 and
+libadwaita. The preserved 0.3.0 application was tested on CachyOS x86_64 with GTK
+4.24.1 and libadwaita 1.10.0. Other distributions and Proton configurations are
+not advertised as tested.
+
+On Arch / CachyOS:
+
+```sh
+sudo pacman -S --needed python python-gobject python-numpy gtk4 libadwaita
+git clone https://github.com/edgarsskills-fix/paimon-launcher.git
+cd paimon-launcher
+sha256sum -c SNAPSHOT.sha256
+sh setup.sh
+```
+
+Alternatively, download and extract the complete release archive and run the last
+two commands inside its directory. Run the per-user installer without sudo.
+`sh setup.sh --check` performs checks without installing.
+
+Open **Genshin Impact** from the desktop menu and select the game directory and
+your installed Proton version in settings. The game downloads from HoYoverse;
+Steam Linux Runtime downloads from Valve. An Internet connection is required.
+
+The optional GNOME game-window icon association is documented in the
+[Russian guide](README.md); it is not installed automatically because
+`steam_app_0` can be shared by unrelated Proton games.
+
+## Preserved application
+
+The three Python modules, original install/uninstall scripts, launcher template
+and icon remain byte-for-byte identical to the working snapshot. Their hashes
+are in `SNAPSHOT.sha256`. Documentation, licensing and `setup.sh` were added
+separately. `setup.sh` prepares directories, invokes the original installer and
+installs license notices. No game patches or account migration are added.
+
+Run `sh uninstall.sh` to remove the application. Game data, settings and prefixes
+are retained. The optional icon association must be removed separately if installed.
+
+## License
+
+Original project code: [MIT](LICENSE). The HDiffPatch-based patch reader retains
+its [upstream notice](licenses/HDiffPatch-MIT.txt). Game artwork is excluded from
+the code license. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
+[CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
