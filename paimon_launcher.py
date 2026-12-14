@@ -27,14 +27,14 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 import selfupdate  # noqa: E402
 import sophon  # noqa: E402
 
 APP_ID = "io.github.paimon.Launcher"
 APP_NAME = "Genshin Impact"
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 GAME_EXE = "GenshinImpact.exe"
 
 HOME = Path.home()
@@ -58,6 +58,8 @@ DEFAULTS = {
     "prefix": str(DATA_DIR / "prefix"),
     "gamemode": True,
     "mangohud": False,
+    "gamescope": False,
+    "gamescope_args": "",
     "env": "",
     "pre_launch": "",
     "launch_args": "",
@@ -106,7 +108,11 @@ def load_config():
     migrate_from_anemo()
     if CONFIG_FILE.is_file():
         try:
-            return {**DEFAULTS, **json.loads(CONFIG_FILE.read_text())}
+            cfg = {**DEFAULTS, **json.loads(CONFIG_FILE.read_text())}
+            if isinstance(cfg["gamescope"], str):  # параметры, записанные вручную вместо флага
+                cfg["gamescope_args"] = cfg["gamescope_args"] or cfg["gamescope"]
+                cfg["gamescope"] = bool(cfg["gamescope"].strip())
+            return cfg
         except (OSError, ValueError) as e:
             print(f"config: {e}", file=sys.stderr)
     return first_run_config()
@@ -287,7 +293,23 @@ def parse_env(text):
     return env
 
 
-def build_launch(cfg):
+def gamescope_argv(args, screen):
+    """Параметры gamescope: свои из настроек, недостающие — по монитору (весь экран, его разрешение и частота)."""
+    args = shlex.split(args)
+    have = set(args)
+    extra = []
+    if screen:
+        width, height, refresh = screen
+        if not have & {"-W", "--output-width"} and not have & {"-H", "--output-height"}:
+            extra += ["-W", str(width), "-H", str(height)]
+        if refresh and not have & {"-r", "--nested-refresh"}:
+            extra += ["-r", str(refresh)]
+    if not have & {"-f", "--fullscreen", "-b", "--borderless"}:
+        extra.append("-f")
+    return ["gamescope", *extra, *args, "--"]
+
+
+def build_launch(cfg, screen=None):
     game_dir = Path(cfg["game_dir"]).expanduser()
     exe = game_dir / GAME_EXE
     if not exe.is_file():
@@ -315,6 +337,14 @@ def build_launch(cfg):
         if runtime:
             argv = [str(runtime / "_v2-entry-point"), "--verb=waitforexitandrun", "--", *argv]
             tool_paths.append(str(runtime))
+    if cfg["gamescope"]:
+        if not shutil.which("gamescope"):
+            raise LaunchError("Gamescope не установлен",
+                              "Установите его (sudo pacman -S gamescope) или выключите Gamescope в настройках.")
+        try:
+            argv = [*gamescope_argv(cfg["gamescope_args"], screen), *argv]
+        except ValueError as e:
+            raise LaunchError("Ошибка в параметрах gamescope", f"{e}\n\nПроверьте поле «Параметры gamescope» в настройках.")
     if cfg["gamemode"] and shutil.which("gamemoderun"):
         argv.insert(0, "gamemoderun")
 
@@ -337,6 +367,22 @@ def build_launch(cfg):
         env["MANGOHUD"] = "1"
     env.update(parse_env(cfg["env"]))
     return argv, env, game_dir
+
+
+def screen_mode(widget):
+    """(ширина, высота, частота) монитора с окном лаунчера в физических пикселях или None."""
+    display = widget.get_display()
+    surface = widget.get_surface()
+    monitor = display.get_monitor_at_surface(surface) if surface else None
+    if monitor is None:
+        monitors = display.get_monitors()
+        monitor = monitors.get_item(0) if monitors.get_n_items() else None
+    if monitor is None:
+        return None
+    geo = monitor.get_geometry()
+    scale = monitor.get_scale() if hasattr(monitor, "get_scale") else monitor.get_scale_factor()
+    refresh = round(monitor.get_refresh_rate() / 1000) or None
+    return round(geo.width * scale), round(geo.height * scale), refresh
 
 
 def format_playtime(seconds):
@@ -395,6 +441,14 @@ class PreferencesDialog(Adw.PreferencesDialog):
         row.set_sensitive(has_gamemode)
         group.add(row)
         group.add(self.switch_row("mangohud", "MangoHud", "Оверлей FPS и нагрузки"))
+        has_gamescope = shutil.which("gamescope") is not None
+        row = self.switch_row("gamescope", "Gamescope",
+                              "Запуск игры внутри композитора gamescope" if has_gamescope else "gamescope не установлен")
+        row.set_sensitive(has_gamescope or self.cfg["gamescope"])
+        group.add(row)
+        args_row = self.entry_row("gamescope_args", "Параметры gamescope (пусто — весь экран, как у монитора)")
+        row.bind_property("active", args_row, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+        group.add(args_row)
 
         compat = Adw.PreferencesPage(title="Совместимость", icon_name="applications-system-symbolic")
         self.add(compat)
@@ -819,7 +873,8 @@ class LauncherWindow(Adw.ApplicationWindow):
         if len(notes) > 600:
             notes = notes[:600].rstrip() + "…"
         body = (f"Установлена версия {VERSION}, доступна {release['label']}. Обновятся только файлы "
-                "лаунчера: игра, настройки и префикс останутся как есть.")
+                "лаунчера: игра, настройки и префикс останутся как есть. Если вы правили код лаунчера "
+                "вручную, эти правки будут заменены (прежние файлы сохранятся в .backup).")
         dialog = Adw.AlertDialog(heading="Обновить лаунчер?", body=body + (f"\n\n{notes}" if notes else ""))
         dialog.add_response("cancel", "Не сейчас")
         dialog.add_response("update", "Обновить")
@@ -1002,7 +1057,7 @@ class LauncherWindow(Adw.ApplicationWindow):
 
     def launch(self):
         try:
-            argv, env, cwd = build_launch(self.cfg)
+            argv, env, cwd = build_launch(self.cfg, screen_mode(self))
         except RuntimeMissing as e:
             self.fetch_runtime(e.appid)
             return

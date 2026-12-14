@@ -53,6 +53,9 @@ offers "Обновить лаунчер до …" in its menu. Only the launcher
 after checking them against `SNAPSHOT.sha256` from the release archive; the previous
 ones are kept in `~/.local/lib/paimon-launcher/.backup/`. Install 0.3.2 manually
 once per machine; later versions arrive through the menu.
+Version 0.3.3 adds a Gamescope switch to the settings (fullscreen at the monitor's
+resolution and refresh rate by default, custom arguments supported). Settings live in
+`config.json` and survive launcher updates; manual edits to the launcher code do not.
 Hashes of all application files are in `SNAPSHOT.sha256`. Documentation, licensing and `setup.sh` were added
 separately. `setup.sh` prepares directories, invokes the original installer and
 installs license notices. No game patches or account migration are added.
