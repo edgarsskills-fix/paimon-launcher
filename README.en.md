@@ -14,7 +14,7 @@ Proton, user accounts and Wine prefixes are not included in the repository.
 ## Requirements and install
 
 Python >= 3.14 is required for `compression.zstd`, plus PyGObject, NumPy, GTK4 and
-libadwaita. The preserved 0.3.0 application was tested on CachyOS x86_64 with GTK
+libadwaita. The 0.3.x application was tested on CachyOS x86_64 with GTK
 4.24.1 and libadwaita 1.10.0. Other distributions and Proton configurations are
 not advertised as tested.
 
@@ -42,9 +42,12 @@ The optional GNOME game-window icon association is documented in the
 
 ## Preserved application
 
-The three Python modules, original install/uninstall scripts, launcher template
-and icon remain byte-for-byte identical to the working snapshot. Their hashes
-are in `SNAPSHOT.sha256`. Documentation, licensing and `setup.sh` were added
+The original install/uninstall scripts, launcher template, icon and `hpatch.py`
+remain byte-for-byte identical to the working snapshot. Version 0.3.1 changes
+`sophon.py` (fixes the preload error `unsupported operand type(s) for &: 'str'
+and 'int'`, caused by a nested protobuf message in the patch manifest being
+decoded as a UTF-8 string) and the version number in `paimon_launcher.py`.
+Hashes of all application files are in `SNAPSHOT.sha256`. Documentation, licensing and `setup.sh` were added
 separately. `setup.sh` prepares directories, invokes the original installer and
 installs license notices. No game patches or account migration are added.
 
