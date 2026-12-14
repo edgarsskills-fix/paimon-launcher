@@ -31,7 +31,7 @@ import sophon  # noqa: E402
 
 APP_ID = "io.github.paimon.Launcher"
 APP_NAME = "Genshin Impact"
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 GAME_EXE = "GenshinImpact.exe"
 
 HOME = Path.home()

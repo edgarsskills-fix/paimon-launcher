@@ -262,7 +262,9 @@ def load_category(name, build_entry, patch_entry=None):
                         fname = bytes(v).decode()
                     elif f == 4:
                         info = _msg(v)
-                        p = _msg(info[2])
+                        # _msg мог принять вложенное сообщение за UTF-8 строку — вернуть байты
+                        nested = info[2]
+                        p = _msg(memoryview(nested.encode()) if isinstance(nested, str) else nested)
                         refs.append(PatchRef(info[1], p[1], p.get(6, 0), p.get(7, 0),
                                              p.get(8, ""), p.get(9, 0), p.get(10, "")))
                 if refs:
