@@ -42,11 +42,17 @@ The optional GNOME game-window icon association is documented in the
 
 ## Preserved application
 
-The original install/uninstall scripts, launcher template, icon and `hpatch.py`
-remain byte-for-byte identical to the working snapshot. Version 0.3.1 changes
+The uninstall script, launcher template, icon and `hpatch.py` remain
+byte-for-byte identical to the working snapshot. Version 0.3.1 changes
 `sophon.py` (fixes the preload error `unsupported operand type(s) for &: 'str'
 and 'int'`, caused by a nested protobuf message in the patch manifest being
 decoded as a UTF-8 string) and the version number in `paimon_launcher.py`.
+Version 0.3.2 adds self-update (`selfupdate.py`, also copied by `install.sh`):
+on start and every three hours the launcher checks the latest GitHub release and
+offers "Обновить лаунчер до …" in its menu. Only the launcher modules are replaced,
+after checking them against `SNAPSHOT.sha256` from the release archive; the previous
+ones are kept in `~/.local/lib/paimon-launcher/.backup/`. Install 0.3.2 manually
+once per machine; later versions arrive through the menu.
 Hashes of all application files are in `SNAPSHOT.sha256`. Documentation, licensing and `setup.sh` were added
 separately. `setup.sh` prepares directories, invokes the original installer and
 installs license notices. No game patches or account migration are added.

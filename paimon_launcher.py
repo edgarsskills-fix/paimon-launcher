@@ -4,7 +4,9 @@
 Запускает игру через Proton из Steam (compatibilitytools.d или steamapps/common)
 внутри Steam Linux Runtime — так же, как это делает Steam. Устанавливает, обновляет
 и проверяет игру через официальный API HoYoPlay (см. sophon.py). В сеть ходит
-только к серверам HoYoverse. Никаких патчей файлов игры.
+к серверам HoYoverse, к Valve (только за Steam Linux Runtime, если нет Steam) и
+к GitHub (только за обновлениями самого лаунчера, см. selfupdate.py).
+Никаких патчей файлов игры.
 """
 
 import hashlib
@@ -27,11 +29,12 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
+import selfupdate  # noqa: E402
 import sophon  # noqa: E402
 
 APP_ID = "io.github.paimon.Launcher"
 APP_NAME = "Genshin Impact"
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 GAME_EXE = "GenshinImpact.exe"
 
 HOME = Path.home()
@@ -520,6 +523,9 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.update_info = None
         self.update_error = None
         self.checking = False
+        self.launcher_release = None    # новый релиз лаунчера на GitHub
+        self.launcher_installed = None  # релиз уже установлен, ждёт перезапуска
+        self.launcher_busy = False
 
         self.toasts = Adw.ToastOverlay()
         view = Adw.ToolbarView(extend_content_to_top_edge=True)
@@ -564,9 +570,10 @@ class LauncherWindow(Adw.ApplicationWindow):
         section.append("Открыть папку игры", "app.open-game-dir")
         section.append("Открыть лог игры", "app.open-log")
         menu.append_section(None, section)
-        section = Gio.Menu()
-        section.append("О программе", "app.about")
-        menu.append_section(None, section)
+        self.launcher_section = Gio.Menu()
+        self.launcher_section.append("Проверить обновления лаунчера", "app.update-launcher")
+        self.launcher_section.append("О программе", "app.about")
+        menu.append_section(None, self.launcher_section)
         menu_btn = Gtk.MenuButton(icon_name="emblem-system-symbolic", menu_model=menu, valign=Gtk.Align.END,
                                   tooltip_text="Меню", direction=Gtk.ArrowType.UP)
         menu_btn.add_css_class("dock-icon")
@@ -584,7 +591,8 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.load_background()
         self.refresh()
         self.check_updates()
-        GLib.timeout_add_seconds(3 * 3600, lambda: self.check_updates() or True)
+        self.check_launcher_update()
+        GLib.timeout_add_seconds(3 * 3600, lambda: self.check_updates() or self.check_launcher_update() or True)
 
     # ---- состояние
 
@@ -744,6 +752,123 @@ class LauncherWindow(Adw.ApplicationWindow):
             self.refresh()
 
         threading.Thread(target=work, daemon=True).start()
+
+    # ---- обновление самого лаунчера
+
+    def set_launcher_menu_label(self, label):
+        self.launcher_section.remove(0)
+        self.launcher_section.insert(0, label, "app.update-launcher")
+
+    def check_launcher_update(self, manual=False):
+        if self.launcher_busy or self.launcher_installed:
+            return
+        self.launcher_busy = True
+
+        def work():
+            try:
+                release, error = selfupdate.check(VERSION), None
+            except Exception as e:
+                release, error = None, str(e)
+            GLib.idle_add(done, release, error)
+
+        def done(release, error):
+            self.launcher_busy = False
+            if error:
+                print(f"launcher update: {error}", file=sys.stderr)
+                if manual:
+                    self.show_error("Не удалось проверить обновления лаунчера", error)
+                return
+            known = self.launcher_release
+            self.launcher_release = release
+            self.set_launcher_menu_label(
+                f"Обновить лаунчер до {release['label']}" if release else "Проверить обновления лаунчера")
+            if manual:
+                if release:
+                    self.ask_launcher_update()
+                else:
+                    self.toast(f"Установлена последняя версия лаунчера ({VERSION})")
+            elif release and (not known or known["version"] != release["version"]):
+                self.toasts.add_toast(Adw.Toast(
+                    title=f"Доступна новая версия лаунчера {release['label']}",
+                    button_label="Обновить", action_name="app.update-launcher", timeout=0))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_update_launcher(self):
+        if self.launcher_busy:
+            return
+        if self.launcher_installed:
+            self.ask_launcher_restart()
+        elif self.launcher_release:
+            self.ask_launcher_update()
+        else:
+            self.check_launcher_update(manual=True)
+
+    def launcher_restart_blocked(self):
+        if self.process or self.job:
+            self.show_error("Сейчас нельзя", "После обновления лаунчер перезапускается. Закройте игру "
+                            "и дождитесь окончания загрузки или поставьте её на паузу.")
+            return True
+        return False
+
+    def ask_launcher_update(self):
+        release = self.launcher_release
+        if self.launcher_restart_blocked():
+            return
+        notes = release["notes"]
+        if len(notes) > 600:
+            notes = notes[:600].rstrip() + "…"
+        body = (f"Установлена версия {VERSION}, доступна {release['label']}. Обновятся только файлы "
+                "лаунчера: игра, настройки и префикс останутся как есть.")
+        dialog = Adw.AlertDialog(heading="Обновить лаунчер?", body=body + (f"\n\n{notes}" if notes else ""))
+        dialog.add_response("cancel", "Не сейчас")
+        dialog.add_response("update", "Обновить")
+        dialog.set_response_appearance("update", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("update")
+        dialog.set_close_response("cancel")
+        dialog.choose(self, None, lambda d, r: d.choose_finish(r) == "update" and self.install_launcher_update(release))
+
+    def install_launcher_update(self, release):
+        if self.launcher_busy or self.launcher_restart_blocked():
+            return
+        self.launcher_busy = True
+        self.set_launcher_menu_label("Обновление лаунчера…")
+
+        def work():
+            try:
+                selfupdate.install(release)
+                error = None
+            except Exception as e:
+                error = str(e)
+            GLib.idle_add(done, error)
+
+        def done(error):
+            self.launcher_busy = False
+            if error:
+                self.set_launcher_menu_label(f"Обновить лаунчер до {release['label']}")
+                self.show_error("Не удалось обновить лаунчер", error)
+                return
+            self.launcher_installed = release
+            self.set_launcher_menu_label(f"Перезапустить лаунчер ({release['label']})")
+            self.ask_launcher_restart()
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def ask_launcher_restart(self):
+        release = self.launcher_installed
+        dialog = Adw.AlertDialog(heading=f"Лаунчер обновлён до {release['label']}",
+                                 body="Новая версия заработает после перезапуска лаунчера.")
+        dialog.add_response("later", "Позже")
+        dialog.add_response("restart", "Перезапустить")
+        dialog.set_response_appearance("restart", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("restart")
+        dialog.set_close_response("later")
+
+        def on_response(d, result):
+            if d.choose_finish(result) == "restart" and not self.launcher_restart_blocked():
+                self.get_application().restart()
+
+        dialog.choose(self, None, on_response)
 
     def start_job(self, mode):
         if self.process:
@@ -973,6 +1098,7 @@ class LauncherApp(Adw.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
         GLib.set_application_name(APP_NAME)
         self.window = None
+        self.restart_requested = False
 
     def do_startup(self):
         Adw.Application.do_startup(self)
@@ -988,6 +1114,7 @@ class LauncherApp(Adw.Application):
             ("verify", self.on_verify, []),
             ("open-game-dir", lambda *_: self.window.cfg["game_dir"] and open_path(self.window.cfg["game_dir"]), []),
             ("open-log", lambda *_: LOG_FILE.is_file() and open_path(LOG_FILE), []),
+            ("update-launcher", lambda *_: self.window.on_update_launcher(), []),
             ("about", self.on_about, []),
             ("quit", lambda *_: self.window.close(), ["<Ctrl>q"]),
         ):
@@ -1001,6 +1128,11 @@ class LauncherApp(Adw.Application):
         if not self.window:
             self.window = LauncherWindow(self)
         self.window.present()
+
+    def restart(self):
+        """Выйти и сразу запустить лаунчер заново (уже с новыми модулями)."""
+        self.restart_requested = True
+        self.quit()
 
     def on_preferences(self, *_):
         PreferencesDialog(self.window).present(self.window)
@@ -1028,8 +1160,13 @@ class LauncherApp(Adw.Application):
             comments="Paimon — прозрачный лаунчер Genshin Impact для Linux.\n"
             "Установка и обновления — через официальный API HoYoPlay, запуск — через Proton и Steam Linux Runtime.",
             license_type=Gtk.License.MIT_X11,
+            website=f"https://github.com/{selfupdate.REPO}",
         ).present(self.window)
 
 
 if __name__ == "__main__":
-    sys.exit(LauncherApp().run(sys.argv))
+    app = LauncherApp()
+    code = app.run(sys.argv)
+    if app.restart_requested:
+        os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
+    sys.exit(code)
