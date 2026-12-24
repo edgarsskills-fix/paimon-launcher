@@ -7,7 +7,7 @@ DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 LIB="$HOME/.local/lib/paimon-launcher"
 BIN="$HOME/.local/bin/paimon-launcher"
 
-for f in paimon_launcher.py sophon.py hpatch.py selfupdate.py; do install -Dm644 "$SRC/$f" "$LIB/$f"; done
+for f in paimon_launcher.py sophon.py hpatch.py selfupdate.py hoyoplay.py backdrop.py news.py; do install -Dm644 "$SRC/$f" "$LIB/$f"; done
 rm -f "$DATA/icons/hicolor/scalable/apps/$APP_ID.svg"
 install -Dm644 "$SRC/data/icons/hicolor/512x512/apps/$APP_ID.png" "$DATA/icons/hicolor/512x512/apps/$APP_ID.png"
 mkdir -p "$(dirname "$BIN")"

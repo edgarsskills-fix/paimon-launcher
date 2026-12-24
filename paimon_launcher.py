@@ -29,12 +29,15 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
+import backdrop  # noqa: E402
+import hoyoplay  # noqa: E402
+import news  # noqa: E402
 import selfupdate  # noqa: E402
 import sophon  # noqa: E402
 
 APP_ID = "io.github.paimon.Launcher"
 APP_NAME = "Genshin Impact"
-VERSION = "0.3.3"
+VERSION = "0.4.0"
 GAME_EXE = "GenshinImpact.exe"
 
 HOME = Path.home()
@@ -43,7 +46,7 @@ DATA_DIR = Path(GLib.get_user_data_dir()) / "paimon-launcher"
 STATE_DIR = Path(GLib.get_user_state_dir()) / "paimon-launcher"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 LOG_FILE = STATE_DIR / "game.log"
-BACKGROUND_FILE = DATA_DIR / "background"
+OLD_BACKGROUND_FILE = DATA_DIR / "background"  # до 0.4.0; теперь всё в ~/.cache/paimon-launcher
 RUNTIME_DIR = DATA_DIR / "runtimes"
 # Steam appid рантайма → (каталог на repo.steampowered.com, имя архива/папки)
 RUNTIMES = {"4183110": ("steamrt4", "SteamLinuxRuntime_4"), "1628350": ("steamrt3", "SteamLinuxRuntime_sniper")}
@@ -65,7 +68,9 @@ DEFAULTS = {
     "launch_args": "",
     "total_playtime": 0,
     "voices": [],
-    "background_url": "",
+    "live_background": True,
+    "show_news": True,
+    "background_id": "",
 }
 
 # То же, что Twintail выставляет для hk4e_global (см. их game-manifests).
@@ -450,6 +455,15 @@ class PreferencesDialog(Adw.PreferencesDialog):
         row.bind_property("active", args_row, "sensitive", GObject.BindingFlags.SYNC_CREATE)
         group.add(args_row)
 
+        group = Adw.PreferencesGroup(title="Оформление", description="Как в официальном лаунчере, с серверов HoYoverse.")
+        game.add(group)
+        has_video = backdrop.supported is not False
+        row = self.switch_row("live_background", "Живой фон", "Видео текущей версии; на время игры останавливается"
+                              if has_video else "Не хватает плагинов GStreamer: gst-plugin-gtk4, gst-plugins-good")
+        row.set_sensitive(has_video)
+        group.add(row)
+        group.add(self.switch_row("show_news", "Новости и соцсети", "Баннеры, события и ссылки поверх фона"))
+
         compat = Adw.PreferencesPage(title="Совместимость", icon_name="applications-system-symbolic")
         self.add(compat)
 
@@ -514,41 +528,39 @@ class PreferencesDialog(Adw.PreferencesDialog):
 
 
 CSS = """
-window.paimon { background-color: #0d0e1a; }
+window.paimon { background: linear-gradient(160deg, #1d2a52, #0d0e1a 70%); }
 headerbar.transparent { background: none; box-shadow: none; color: white; }
 headerbar.transparent windowcontrols button { color: white; }
 
 .bottom-shade {
-  min-height: 300px;
-  background-image: linear-gradient(to top, rgba(8, 9, 20, 0.94) 0%, rgba(8, 9, 20, 0.6) 40%, rgba(8, 9, 20, 0) 100%);
+  min-height: 220px;
+  background-image: linear-gradient(to top, rgba(8, 9, 20, 0.72) 0%, rgba(8, 9, 20, 0.35) 50%, rgba(8, 9, 20, 0) 100%);
 }
-.status-title { color: white; font-size: 22px; font-weight: 800; }
-.status-sub { color: rgba(255, 255, 255, 0.72); font-size: 14px; }
+.status-title { color: white; font-size: 17px; font-weight: 800; text-shadow: 0 1px 6px rgba(8, 9, 20, 0.8); }
+.status-sub { color: rgba(255, 255, 255, 0.85); font-size: 13px; text-shadow: 0 1px 5px rgba(8, 9, 20, 0.9); }
 .status-sub.error { color: #ff8f8f; }
 
-.dock {
-  padding: 6px; border-radius: 18px;
-  background-color: rgba(14, 15, 30, 0.62);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09), 0 12px 32px rgba(0, 0, 0, 0.35);
-}
 .action-button {
-  min-width: 190px; min-height: 52px; padding: 0 30px; border-radius: 13px;
-  font-size: 18px; font-weight: 700; color: #2a1e02;
-  background: #f3cd62; box-shadow: none;
+  min-width: 216px; min-height: 52px; padding: 0 28px 0 11px; border-radius: 99px;
+  font-size: 17px; font-weight: 700; color: #1d1a10;
+  background: #ffdb29; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
   transition: background-color 120ms ease-out;
 }
-.action-button:hover { background: #f8d878; }
-.action-button:active { background: #e5bd4f; }
-.action-button:disabled { color: rgba(42, 30, 2, 0.5); background: rgba(243, 205, 98, 0.6); }
-.action-button.secondary { color: white; background: rgba(255, 255, 255, 0.1); }
-.action-button.secondary:hover { background: rgba(255, 255, 255, 0.16); }
+.action-button:hover { background: #ffe45c; }
+.action-button:active { background: #efc91a; }
+.action-button:disabled { color: rgba(29, 26, 16, 0.55); background: rgba(240, 208, 60, 0.75); }
+.action-button.secondary { color: white; background: rgba(28, 30, 48, 0.88); }
+.action-button.secondary:hover { background: rgba(48, 51, 76, 0.92); }
+.action-icon { min-width: 32px; min-height: 32px; border-radius: 99px; color: #ffdb29; background-color: #1d1a10; }
+.action-button.secondary .action-icon { color: #1d1a10; background-color: #ffdb29; }
 
-menubutton.dock-icon > button {
-  min-width: 52px; min-height: 52px; padding: 0; border-radius: 13px;
-  color: rgba(255, 255, 255, 0.85); background: none; box-shadow: none;
+.round > button, button.round {
+  padding: 0; border-radius: 99px; color: white; background: rgba(28, 30, 48, 0.82); box-shadow: none;
+  transition: background-color 120ms ease-out;
 }
-menubutton.dock-icon > button:hover { background: rgba(255, 255, 255, 0.1); color: white; }
-menubutton.dock-icon > button image { -gtk-icon-size: 20px; }
+.round > button:hover, button.round:hover { background: rgba(48, 51, 76, 0.92); }
+.dock-icon > button { min-width: 52px; min-height: 52px; }
+button.video-toggle { min-width: 38px; min-height: 38px; }
 
 .preload-button {
   min-height: 36px; padding: 0 16px; border-radius: 11px; color: #f6d77a; font-weight: 600;
@@ -559,7 +571,7 @@ menubutton.dock-icon > button image { -gtk-icon-size: 20px; }
 
 .dl-progress trough { min-height: 8px; border-radius: 4px; background-color: rgba(255, 255, 255, 0.14); }
 .dl-progress progress { min-height: 8px; border-radius: 4px; background-image: linear-gradient(90deg, #f2bd38, #ffe590); }
-"""
+""" + news.CSS
 
 JOB_TITLES = {"update": "Обновление", "preload": "Предзагрузка", "verify": "Проверка файлов", "install": "Установка"}
 
@@ -588,32 +600,66 @@ class LauncherWindow(Adw.ApplicationWindow):
 
         header = Adw.HeaderBar(title_widget=Gtk.Box())
         header.add_css_class("transparent")
+        settings_btn = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Настройки",
+                                  action_name="app.preferences")
+        header.pack_end(settings_btn)
         view.add_top_bar(header)
 
         overlay = Gtk.Overlay()
         view.set_content(overlay)
-        self.background = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True)
-        overlay.set_child(self.background)
+        self.feed = hoyoplay.Feed()
+        self.backdrop = backdrop.Backdrop()
+        self.backdrop.set_video_enabled(self.cfg["live_background"])
+        overlay.set_child(self.backdrop)
         shade = Gtk.Box(valign=Gtk.Align.END, can_target=False)
         shade.add_css_class("bottom-shade")
         overlay.add_overlay(shade)
 
-        bottom = Gtk.Box(spacing=14, valign=Gtk.Align.END, margin_start=40, margin_end=40, margin_bottom=36)
+        # Кнопки под названием версии: оно нарисовано на фоне, поэтому и место считаем от фона.
+        self.review_btn = news.ReviewButton()
+        overlay.add_overlay(self.review_btn)
+        self.version_row = Gtk.Box(spacing=14)
+        self.video_btn = Gtk.Button(valign=Gtk.Align.CENTER, visible=False)
+        self.video_btn.add_css_class("round")
+        self.video_btn.add_css_class("video-toggle")
+        self.video_btn.connect("clicked", lambda *_: self.backdrop.set_paused(not self.backdrop.paused))
+        self.version_row.append(self.video_btn)
+        self.background_dots = news.Dots(self.pick_background, "Фон")
+        self.background_dots.add_css_class("banner-dots")
+        self.background_dots.set_valign(Gtk.Align.CENTER)
+        self.version_row.append(self.background_dots)
+        overlay.add_overlay(self.version_row)
+        self.backdrop.connect("video-changed", lambda *_: self.refresh_video_button())
+
+        self.news_card = news.NewsCard()
+        overlay.add_overlay(self.news_card)
+        overlay.connect("get-child-position", self.place_child)
+
+        self.social = news.SocialBar()
+        self.social.set_halign(Gtk.Align.END)
+        self.social.set_valign(Gtk.Align.START)
+        self.social.set_margin_top(58)
+        self.social.set_margin_end(12)
+        overlay.add_overlay(self.social)
+
+        bottom = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.END,
+                         valign=Gtk.Align.END, margin_end=64, margin_bottom=40)
         overlay.add_overlay(bottom)
 
-        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, hexpand=True, valign=Gtk.Align.END)
+        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, width_request=330)
         bottom.append(info)
-        self.preload_btn = Gtk.Button(halign=Gtk.Align.START, visible=False, margin_bottom=10)
+        self.preload_btn = Gtk.Button(halign=Gtk.Align.END, visible=False, margin_bottom=8)
         self.preload_btn.add_css_class("preload-button")
         self.preload_btn.connect("clicked", lambda *_: self.start_job("preload"))
         info.append(self.preload_btn)
-        self.status_title = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        self.status_title = Gtk.Label(xalign=1, ellipsize=Pango.EllipsizeMode.END)
         self.status_title.add_css_class("status-title")
         info.append(self.status_title)
-        self.progress = Gtk.ProgressBar(visible=False, margin_top=6, margin_bottom=4, margin_end=40)
+        self.progress = Gtk.ProgressBar(visible=False, margin_top=5, margin_bottom=4)
         self.progress.add_css_class("dl-progress")
         info.append(self.progress)
-        self.status_sub = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        self.status_sub = Gtk.Label(xalign=1, justify=Gtk.Justification.RIGHT, wrap=True, lines=2,
+                                    ellipsize=Pango.EllipsizeMode.END, max_width_chars=44)
         self.status_sub.add_css_class("status-sub")
         info.append(self.status_sub)
 
@@ -622,31 +668,45 @@ class LauncherWindow(Adw.ApplicationWindow):
         menu.append("Проверить файлы игры", "app.verify")
         section = Gio.Menu()
         section.append("Открыть папку игры", "app.open-game-dir")
+        section.append("Открыть снимки экрана", "app.open-screenshots")
         section.append("Открыть лог игры", "app.open-log")
         menu.append_section(None, section)
         self.launcher_section = Gio.Menu()
         self.launcher_section.append("Проверить обновления лаунчера", "app.update-launcher")
         self.launcher_section.append("О программе", "app.about")
         menu.append_section(None, self.launcher_section)
-        menu_btn = Gtk.MenuButton(icon_name="emblem-system-symbolic", menu_model=menu, valign=Gtk.Align.END,
+        menu_btn = Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, valign=Gtk.Align.CENTER,
                                   tooltip_text="Меню", direction=Gtk.ArrowType.UP)
         menu_btn.add_css_class("dock-icon")
-        dock = Gtk.Box(spacing=6, valign=Gtk.Align.END)
-        dock.add_css_class("dock")
-        dock.append(menu_btn)
+        menu_btn.add_css_class("round")
+        dock = Gtk.Box(spacing=10, halign=Gtk.Align.END)
         bottom.append(dock)
 
-        self.action_btn = Gtk.Button()
+        self.action_icon = Gtk.Image(pixel_size=16, valign=Gtk.Align.CENTER)
+        self.action_icon.add_css_class("action-icon")
+        self.action_label = Gtk.Label(hexpand=True, ellipsize=Pango.EllipsizeMode.END)
+        content = Gtk.Box(spacing=10)
+        content.append(self.action_icon)
+        content.append(self.action_label)
+        self.action_btn = Gtk.Button(child=content)
         self.action_btn.add_css_class("action-button")
         self.action_btn.connect("clicked", self.on_action)
         dock.append(self.action_btn)
+        dock.append(menu_btn)
+
+        low = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-height: 625px"))
+        low.add_setter(self.news_card.stack, "visible", False)  # в низком окне остаются только новости
+        low.add_setter(self.news_card.dots, "opacity", 0)
+        low.add_setter(self.social, "spacing", 0)
+        self.add_breakpoint(low)
 
         self.connect("close-request", self.on_close_request)
-        self.load_background()
+        self.connect("notify::suspended", lambda *_: self.update_activity())
+        self.load_feed()
         self.refresh()
         self.check_updates()
         self.check_launcher_update()
-        GLib.timeout_add_seconds(3 * 3600, lambda: self.check_updates() or self.check_launcher_update() or True)
+        GLib.timeout_add_seconds(3 * 3600, lambda: self.check_updates() or self.check_launcher_update() or self.load_feed() or True)
 
     # ---- состояние
 
@@ -705,8 +765,11 @@ class LauncherWindow(Adw.ApplicationWindow):
         else:
             self.status_sub.remove_css_class("error")
         self.progress.set_visible(state in ("job", "paused"))
-        self.action_btn.set_label(label)
+        self.set_action(label, {"running": "media-playback-stop-symbolic", "job": "media-playback-pause-symbolic",
+                                "missing": "folder-download-symbolic", "update": "folder-download-symbolic",
+                                }.get(state, "media-playback-start-symbolic"))
         self.action_btn.set_sensitive(sensitive)
+        self.update_activity()
         if primary:
             self.action_btn.remove_css_class("secondary")
         else:
@@ -722,6 +785,11 @@ class LauncherWindow(Adw.ApplicationWindow):
             else:
                 self.preload_btn.set_label(f"Предзагрузка {info.preload_tag} · {format_size(info.preload_size)}")
                 self.preload_btn.set_sensitive(True)
+
+    def set_action(self, label, icon=None):
+        self.action_label.set_label(label)
+        if icon:
+            self.action_icon.set_from_icon_name(icon)
 
     def on_action(self, *_):
         state = self.state()
@@ -741,6 +809,8 @@ class LauncherWindow(Adw.ApplicationWindow):
 
     def on_settings_changed(self):
         save_config(self.cfg)
+        self.backdrop.set_video_enabled(self.cfg["live_background"])
+        self.apply_feed()
         self.refresh()
         self.check_updates()
 
@@ -749,38 +819,97 @@ class LauncherWindow(Adw.ApplicationWindow):
         dialog.add_response("ok", "Понятно")
         dialog.present(self)
 
+    def open_screenshots(self):
+        folder = Path(self.cfg["game_dir"]) / "ScreenShot"
+        if self.cfg["game_dir"] and folder.is_dir():
+            open_path(folder)
+        else:
+            self.toast("Снимков экрана пока нет")
+
     def toast(self, text):
         self.toasts.add_toast(Adw.Toast(title=text))
 
-    # ---- фон
+    # ---- фон, баннеры и новости
 
-    def load_background(self):
-        if BACKGROUND_FILE.is_file():
-            try:
-                self.background.set_paintable(Gdk.Texture.new_from_filename(str(BACKGROUND_FILE)))
-            except GLib.Error:
-                pass
+    def load_feed(self):
+        """Сразу показать сохранённое, затем спросить у сервера свежее."""
+        if not self.feed.backgrounds:
+            self.feed = hoyoplay.cached()
+            self.apply_feed()
 
         def work():
             try:
-                url = sophon.get_background()
-                if not url or (url == self.cfg["background_url"] and BACKGROUND_FILE.is_file()):
-                    return
-                data = sophon.HTTP.request(url)
-                DATA_DIR.mkdir(parents=True, exist_ok=True)
-                tmp = BACKGROUND_FILE.with_suffix(".part")
-                tmp.write_bytes(data)
-                tmp.replace(BACKGROUND_FILE)
-                GLib.idle_add(done, url)
+                feed = hoyoplay.fetch()
             except Exception as e:
-                print(f"background: {e}", file=sys.stderr)
+                print(f"hoyoplay: {e}", file=sys.stderr)
+                return
+            GLib.idle_add(done, feed)
 
-        def done(url):
-            self.cfg["background_url"] = url
-            save_config(self.cfg)
-            self.background.set_paintable(Gdk.Texture.new_from_filename(str(BACKGROUND_FILE)))
+        def done(feed):
+            self.feed = feed
+            self.apply_feed()
+            OLD_BACKGROUND_FILE.unlink(missing_ok=True)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def background_index(self):
+        ids = [b.id for b in self.feed.backgrounds]
+        return ids.index(self.cfg["background_id"]) if self.cfg["background_id"] in ids else 0
+
+    def apply_feed(self):
+        feed, show = self.feed, self.cfg["show_news"]
+        if feed.backgrounds:
+            index = self.background_index()
+            self.backdrop.show_background(feed.backgrounds[index])
+            self.review_btn.set_background(feed.backgrounds[index])
+            if len(self.background_dots.buttons) != len(feed.backgrounds):
+                self.background_dots.set_count(len(feed.backgrounds))
+            self.background_dots.set_current(index)
+        self.news_card.set_feed(feed if show else hoyoplay.Feed())
+        self.social.set_feed(feed)
+        self.social.set_opacity(1 if show else 0)
+        self.social.set_can_target(show)
+
+    def pick_background(self, index):
+        # Первый фон — главный: не запоминаем его, чтобы с новой версией показать новый.
+        self.cfg["background_id"] = self.feed.backgrounds[index].id if index else ""
+        save_config(self.cfg)
+        self.apply_feed()
+
+    def refresh_video_button(self):
+        paused = self.backdrop.paused
+        self.video_btn.set_visible(self.backdrop.has_video())
+        self.video_btn.set_icon_name("media-playback-start-symbolic" if paused else "media-playback-pause-symbolic")
+        self.video_btn.set_tooltip_text("Включить видео" if paused else "Остановить видео")
+
+    def update_activity(self):
+        """Во время игры и пока окна не видно, фон и баннеры ничего не тратят."""
+        self.backdrop.set_blocked(self.process is not None)
+        self.backdrop.set_suspended(self.is_suspended())
+        self.news_card.set_active(self.process is None and not self.is_suspended())
+
+    def place_child(self, overlay, child, rect):
+        """Положение кнопок и карточки относительно рисунка фона 2560×1440, вписанного с обрезкой."""
+        width, height = overlay.get_width(), overlay.get_height()
+        scale = max(width / 2560, height / 1440)
+        left = max(round((width - 2560 * scale) / 2 + 256 * scale), 24)
+        review_width, review_height = round(228 * scale), round(80 * scale)
+        top = round((height - 1440 * scale) / 2 + 598 * scale)
+        if child is self.review_btn:
+            rect.x, rect.y, rect.width, rect.height = left, top, review_width, review_height
+            return True
+        if child is self.version_row:
+            rect.width = child.measure(Gtk.Orientation.HORIZONTAL, -1).natural
+            rect.height = child.measure(Gtk.Orientation.VERTICAL, -1).natural
+            rect.x = left + (review_width + 14 if self.review_btn.get_visible() else 0)
+            rect.y = top + (review_height - rect.height) // 2
+            return True
+        if child is self.news_card:
+            rect.width = min(max(round(768 * scale), 340), 460)
+            rect.height = child.measure(Gtk.Orientation.VERTICAL, rect.width).natural
+            rect.x, rect.y = left, height - 40 - rect.height
+            return True
+        return False
 
     # ---- обновления
 
@@ -1039,7 +1168,7 @@ class LauncherWindow(Adw.ApplicationWindow):
     def import_prefix(self, src):
         dst = Path(self.cfg["prefix"]).expanduser()
         self.action_btn.set_sensitive(False)
-        self.action_btn.set_label("Копирование…")
+        self.set_action("Копирование…")
 
         def work():
             dst.mkdir(parents=True, exist_ok=True)
@@ -1093,7 +1222,7 @@ class LauncherWindow(Adw.ApplicationWindow):
     def fetch_runtime(self, appid):
         """Steam не установлен — один раз скачиваем рантайм сами и запускаем игру."""
         self.action_btn.set_sensitive(False)
-        self.action_btn.set_label("Подготовка…")
+        self.set_action("Подготовка…")
         self.status_sub.set_label("Скачивание Steam Linux Runtime с серверов Valve (~170 МБ, один раз)")
 
         def work():
@@ -1168,6 +1297,7 @@ class LauncherApp(Adw.Application):
             ("preferences", self.on_preferences, ["<Ctrl>comma"]),
             ("verify", self.on_verify, []),
             ("open-game-dir", lambda *_: self.window.cfg["game_dir"] and open_path(self.window.cfg["game_dir"]), []),
+            ("open-screenshots", lambda *_: self.window.open_screenshots(), []),
             ("open-log", lambda *_: LOG_FILE.is_file() and open_path(LOG_FILE), []),
             ("update-launcher", lambda *_: self.window.on_update_launcher(), []),
             ("about", self.on_about, []),

@@ -22,6 +22,8 @@ On Arch / CachyOS:
 
 ```sh
 sudo pacman -S --needed python python-gobject python-numpy gtk4 libadwaita
+# optional, for the live background:
+sudo pacman -S --needed gst-plugin-gtk4 gst-plugins-base gst-plugins-good gst-plugin-va
 git clone https://github.com/edgarsskills-fix/paimon-launcher.git
 cd paimon-launcher
 sha256sum -c SNAPSHOT.sha256
@@ -53,6 +55,13 @@ offers "Обновить лаунчер до …" in its menu. Only the launcher
 after checking them against `SNAPSHOT.sha256` from the release archive; the previous
 ones are kept in `~/.local/lib/paimon-launcher/.backup/`. Install 0.3.2 manually
 once per machine; later versions arrive through the menu.
+Version 0.4.0 brings the look of the official HoYoPlay launcher: the live video background
+of the current version with a soft loop, its title and "version overview" button, banners,
+news tabs, social links and support. The video is decoded by the GPU and stops while the
+game is running or the window is hidden; without a network the cached files are shown, and
+without a video or GStreamer plugins the static picture. HoYoverse files are not part of
+this repository: they are downloaded at run time into `~/.cache/paimon-launcher/`.
+
 Version 0.3.3 adds a Gamescope switch to the settings (fullscreen at the monitor's
 resolution and refresh rate by default, custom arguments supported). Settings live in
 `config.json` and survive launcher updates; manual edits to the launcher code do not.
