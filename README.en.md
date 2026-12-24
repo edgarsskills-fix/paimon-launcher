@@ -55,6 +55,9 @@ offers "Обновить лаунчер до …" in its menu. Only the launcher
 after checking them against `SNAPSHOT.sha256` from the release archive; the previous
 ones are kept in `~/.local/lib/paimon-launcher/.backup/`. Install 0.3.2 manually
 once per machine; later versions arrive through the menu.
+Since 0.4.1 the launcher offers to install the missing GStreamer packages itself (Arch / CachyOS;
+the system asks for the password).
+
 Version 0.4.0 brings the look of the official HoYoPlay launcher: the live video background
 of the current version with a soft loop, its title and "version overview" button, banners,
 news tabs, social links and support. The video is decoded by the GPU and stops while the

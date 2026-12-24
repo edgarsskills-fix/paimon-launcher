@@ -5,6 +5,8 @@
 остаётся статичный фон. Пока окна не видно или идёт игра, видео не декодируется.
 """
 
+import shutil
+import subprocess
 import sys
 import threading
 
@@ -16,19 +18,19 @@ from gi.repository import Adw, Gdk, GLib, GObject, Graphene, Gtk  # noqa: E402
 
 import hoyoplay  # noqa: E402
 
-try:
-    gi.require_version("Gst", "1.0")
-    from gi.repository import Gst
-except (ImportError, ValueError):
-    Gst = None
-
+Gst = None              # подключается в check_support()
 FADE_IN = 600           # мс: картинка → видео
 SEAM_FADE = 900         # мс: конец ролика → начало, если они не совпадают
 SEAM_LEAD = 0.12        # с: за сколько до конца начинать
 SEAM_THRESHOLD = 14     # средняя разница кадров (0–255), после которой стык заметен
 
 
+# Что нужно видео и в каком пакете Arch / CachyOS это лежит.
+ELEMENTS = {"playbin3": "gst-plugins-base", "gtk4paintablesink": "gst-plugin-gtk4", "matroskademux": "gst-plugins-good"}
+VA_PACKAGE = "gst-plugin-va"  # декодирование видеокартой; без него видео играет, но грузит процессор
+
 supported = None        # None — ещё проверяем
+missing = []            # пакеты, которых не хватает
 
 
 def check_support():
@@ -37,15 +39,43 @@ def check_support():
     Вызывать не из главного потока: после обновления системы GStreamer заново
     просматривает все плагины, это несколько секунд.
     """
-    global supported
-    ok = False
-    if Gst is not None:
-        try:
-            Gst.init(None)
-            ok = all(Gst.ElementFactory.find(n) for n in ("playbin3", "gtk4paintablesink", "matroskademux"))
-        except GLib.Error as e:
-            print(f"gstreamer: {e.message}", file=sys.stderr)
-    supported = ok
+    global Gst, supported, missing
+    try:
+        if Gst is None:
+            gi.require_version("Gst", "1.0")
+            from gi.repository import Gst as module
+            module.init(None)
+            Gst = module
+        else:
+            Gst.update_registry()
+        absent = [package for name, package in ELEMENTS.items() if not Gst.ElementFactory.find(name)]
+        extra = [] if Gst.Registry.get().find_plugin("va") else [VA_PACKAGE]
+    except (ImportError, ValueError, GLib.Error) as e:
+        print(f"gstreamer: {e}", file=sys.stderr)
+        absent, extra = list(ELEMENTS.values()), [VA_PACKAGE]
+    missing = absent + extra
+    supported = not absent
+
+
+def can_install():
+    return bool(shutil.which("pacman") and shutil.which("pkexec"))
+
+
+def install_missing():
+    """Ставит недостающие пакеты через pacman; пароль спрашивает система. Возвращает текст ошибки или None.
+
+    Базу пакетов не обновляем (-Sy без полного обновления может сломать систему).
+    """
+    run = subprocess.run(["pkexec", "pacman", "-S", "--needed", "--noconfirm", *missing],
+                         stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    if run.returncode == 0:
+        return None
+    if run.returncode in (126, 127):  # окно пароля закрыли или пароль не подошёл
+        return "Установка отменена: система не получила пароль."
+    print(run.stdout + run.stderr, file=sys.stderr)
+    lines = [x for x in run.stderr.strip().splitlines() if x.strip()]
+    return ("\n".join(lines[-3:]) or f"pacman завершился с кодом {run.returncode}") + \
+        "\n\nЕсли пакет не найден на сервере, обновите систему и попробуйте снова."
 
 
 class Player:
@@ -300,7 +330,8 @@ class Scene(Gtk.Overlay):
 class Backdrop(Gtk.Stack):
     """Фон окна целиком; смена фона — перекрёстное растворение."""
 
-    __gsignals__ = {"video-changed": (GObject.SignalFlags.RUN_FIRST, None, ())}
+    __gsignals__ = {"video-changed": (GObject.SignalFlags.RUN_FIRST, None, ()),
+                    "support-checked": (GObject.SignalFlags.RUN_FIRST, None, ())}
 
     def __init__(self):
         super().__init__(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=500,
@@ -312,7 +343,18 @@ class Backdrop(Gtk.Stack):
         self.paused = False      # остановлено кнопкой
         self.suspended = False   # окно свёрнуто, закрыто другим или на другом столе
         self.connect("notify::transition-running", self.on_transition)
-        threading.Thread(target=lambda: (check_support(), GLib.idle_add(self.update)), daemon=True).start()
+        self.check_support()
+
+    def check_support(self):
+        def work():
+            check_support()
+            GLib.idle_add(done)
+
+        def done():
+            self.update()
+            self.emit("support-checked")
+
+        threading.Thread(target=work, daemon=True).start()
 
     def show_background(self, background):
         if background == self.background:

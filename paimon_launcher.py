@@ -37,7 +37,7 @@ import sophon  # noqa: E402
 
 APP_ID = "io.github.paimon.Launcher"
 APP_NAME = "Genshin Impact"
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 GAME_EXE = "GenshinImpact.exe"
 
 HOME = Path.home()
@@ -71,6 +71,7 @@ DEFAULTS = {
     "live_background": True,
     "show_news": True,
     "background_id": "",
+    "video_packages_asked": False,
 }
 
 # То же, что Twintail выставляет для hk4e_global (см. их game-manifests).
@@ -459,9 +460,16 @@ class PreferencesDialog(Adw.PreferencesDialog):
         game.add(group)
         has_video = backdrop.supported is not False
         row = self.switch_row("live_background", "Живой фон", "Видео текущей версии; на время игры останавливается"
-                              if has_video else "Не хватает плагинов GStreamer: gst-plugin-gtk4, gst-plugins-good")
+                              if has_video else "Нужны дополнительные пакеты")
         row.set_sensitive(has_video)
         group.add(row)
+        if backdrop.missing:
+            packages = Adw.ActionRow(title="Пакеты для видео", subtitle=", ".join(backdrop.missing))
+            if backdrop.can_install():
+                button = Gtk.Button(label="Установить", valign=Gtk.Align.CENTER, sensitive=not win.installing_packages)
+                button.connect("clicked", lambda *_: (self.close(), win.install_video_packages()))
+                packages.add_suffix(button)
+            group.add(packages)
         group.add(self.switch_row("show_news", "Новости и соцсети", "Баннеры, события и ссылки поверх фона"))
 
         compat = Adw.PreferencesPage(title="Совместимость", icon_name="applications-system-symbolic")
@@ -608,7 +616,9 @@ class LauncherWindow(Adw.ApplicationWindow):
         overlay = Gtk.Overlay()
         view.set_content(overlay)
         self.feed = hoyoplay.Feed()
+        self.installing_packages = False
         self.backdrop = backdrop.Backdrop()
+        self.backdrop.connect("support-checked", lambda *_: self.offer_video_packages())
         self.backdrop.set_video_enabled(self.cfg["live_background"])
         overlay.set_child(self.backdrop)
         shade = Gtk.Box(valign=Gtk.Align.END, can_target=False)
@@ -881,6 +891,55 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.video_btn.set_visible(self.backdrop.has_video())
         self.video_btn.set_icon_name("media-playback-start-symbolic" if paused else "media-playback-pause-symbolic")
         self.video_btn.set_tooltip_text("Включить видео" if paused else "Остановить видео")
+
+    def offer_video_packages(self):
+        """После обновления или на новом компьютере: один раз предложить поставить пакеты для видео."""
+        if (not backdrop.missing or not backdrop.can_install() or self.installing_packages
+                or self.cfg["video_packages_asked"] or not self.cfg["live_background"]):
+            return
+        dialog = Adw.AlertDialog(
+            heading="Включить живой фон?",
+            body=("Для видео на фоне нужны пакеты из репозитория системы:\n" + ", ".join(backdrop.missing)
+                  + "\n\nЛаунчер установит их сам, система попросит пароль."))
+        dialog.add_response("later", "Не сейчас")
+        dialog.add_response("install", "Установить")
+        dialog.set_response_appearance("install", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("install")
+        dialog.set_close_response("later")
+
+        def on_response(d, result):
+            answer = d.choose_finish(result)
+            self.cfg["video_packages_asked"] = True  # дальше — кнопкой в настройках
+            save_config(self.cfg)
+            if answer == "install":
+                self.install_video_packages()
+
+        dialog.choose(self, None, on_response)
+
+    def install_video_packages(self):
+        if self.installing_packages:
+            return
+        self.installing_packages = True
+        progress = Adw.Toast(title="Устанавливаю пакеты для видео…", timeout=0)
+        self.toasts.add_toast(progress)
+
+        def work():
+            try:
+                error = backdrop.install_missing()
+            except OSError as e:
+                error = str(e)
+            GLib.idle_add(done, error)
+
+        def done(error):
+            self.installing_packages = False
+            progress.dismiss()
+            if error:
+                self.show_error("Не удалось установить пакеты", error)
+                return
+            self.toast("Пакеты установлены, включаю живой фон")
+            self.backdrop.check_support()
+
+        threading.Thread(target=work, daemon=True).start()
 
     def update_activity(self):
         """Во время игры и пока окна не видно, фон и баннеры ничего не тратят."""
