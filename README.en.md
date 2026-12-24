@@ -55,6 +55,9 @@ offers "Обновить лаунчер до …" in its menu. Only the launcher
 after checking them against `SNAPSHOT.sha256` from the release archive; the previous
 ones are kept in `~/.local/lib/paimon-launcher/.backup/`. Install 0.3.2 manually
 once per machine; later versions arrive through the menu.
+Since 0.4.2 every start shows the next background of the current version; this can be
+switched off in the settings.
+
 Since 0.4.1 the launcher offers to install the missing GStreamer packages itself (Arch / CachyOS;
 the system asks for the password).
 

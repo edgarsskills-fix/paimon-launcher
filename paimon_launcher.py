@@ -37,7 +37,7 @@ import sophon  # noqa: E402
 
 APP_ID = "io.github.paimon.Launcher"
 APP_NAME = "Genshin Impact"
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 GAME_EXE = "GenshinImpact.exe"
 
 HOME = Path.home()
@@ -70,7 +70,9 @@ DEFAULTS = {
     "voices": [],
     "live_background": True,
     "show_news": True,
-    "background_id": "",
+    "rotate_background": True,
+    "background_id": "",     # выбран вручную, когда смена фона выключена
+    "last_background": "",   # показан последним, когда она включена
     "video_packages_asked": False,
 }
 
@@ -463,6 +465,8 @@ class PreferencesDialog(Adw.PreferencesDialog):
                               if has_video else "Нужны дополнительные пакеты")
         row.set_sensitive(has_video)
         group.add(row)
+        group.add(self.switch_row("rotate_background", "Менять фон при запуске",
+                                  "Фоны текущей версии по очереди; если выключить, останется тот, что сейчас"))
         if backdrop.missing:
             packages = Adw.ActionRow(title="Пакеты для видео", subtitle=", ".join(backdrop.missing))
             if backdrop.can_install():
@@ -616,6 +620,8 @@ class LauncherWindow(Adw.ApplicationWindow):
         overlay = Gtk.Overlay()
         view.set_content(overlay)
         self.feed = hoyoplay.Feed()
+        self.shown_background = ""
+        self.rotating = self.cfg["rotate_background"]
         self.installing_packages = False
         self.backdrop = backdrop.Backdrop()
         self.backdrop.connect("support-checked", lambda *_: self.offer_video_packages())
@@ -818,6 +824,9 @@ class LauncherWindow(Adw.ApplicationWindow):
             self.on_play()
 
     def on_settings_changed(self):
+        if self.rotating and not self.cfg["rotate_background"]:
+            self.remember_background(self.shown_background)
+        self.rotating = self.cfg["rotate_background"]
         save_config(self.cfg)
         self.backdrop.set_video_enabled(self.cfg["live_background"])
         self.apply_feed()
@@ -854,6 +863,8 @@ class LauncherWindow(Adw.ApplicationWindow):
                 print(f"hoyoplay: {e}", file=sys.stderr)
                 return
             GLib.idle_add(done, feed)
+            if self.cfg["rotate_background"]:
+                hoyoplay.prefetch(feed, video=self.cfg["live_background"])
 
         def done(feed):
             self.feed = feed
@@ -864,12 +875,25 @@ class LauncherWindow(Adw.ApplicationWindow):
 
     def background_index(self):
         ids = [b.id for b in self.feed.backgrounds]
-        return ids.index(self.cfg["background_id"]) if self.cfg["background_id"] in ids else 0
+        if not self.cfg["rotate_background"]:
+            return ids.index(self.cfg["background_id"]) if self.cfg["background_id"] in ids else 0
+        if self.shown_background in ids:
+            return ids.index(self.shown_background)  # до закрытия лаунчера фон сам не меняется
+        if self.cfg["last_background"] not in ids:
+            return 0  # новая версия игры — начинаем с главного
+        start = ids.index(self.cfg["last_background"]) + 1
+        order = [i % len(ids) for i in range(start, start + len(ids))]
+        # Сначала уже скачанные: они появятся сразу и без сети.
+        return next((i for i in order if hoyoplay.local(self.feed.backgrounds[i].image)), order[0])
 
     def apply_feed(self):
         feed, show = self.feed, self.cfg["show_news"]
         if feed.backgrounds:
             index = self.background_index()
+            self.shown_background = feed.backgrounds[index].id
+            if self.cfg["rotate_background"] and self.cfg["last_background"] != self.shown_background:
+                self.cfg["last_background"] = self.shown_background
+                save_config(self.cfg)
             self.backdrop.show_background(feed.backgrounds[index])
             self.review_btn.set_background(feed.backgrounds[index])
             if len(self.background_dots.buttons) != len(feed.backgrounds):
@@ -880,10 +904,16 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.social.set_opacity(1 if show else 0)
         self.social.set_can_target(show)
 
-    def pick_background(self, index):
+    def remember_background(self, background_id):
         # Первый фон — главный: не запоминаем его, чтобы с новой версией показать новый.
-        self.cfg["background_id"] = self.feed.backgrounds[index].id if index else ""
-        save_config(self.cfg)
+        main = self.feed.backgrounds[0].id if self.feed.backgrounds else ""
+        self.cfg["background_id"] = "" if background_id == main else background_id
+
+    def pick_background(self, index):
+        self.shown_background = self.feed.backgrounds[index].id
+        if not self.cfg["rotate_background"]:
+            self.remember_background(self.shown_background)
+            save_config(self.cfg)
         self.apply_feed()
 
     def refresh_video_button(self):

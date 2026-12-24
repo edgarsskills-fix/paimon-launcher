@@ -195,3 +195,15 @@ def download(url):
         tmp.write_bytes(data)
         tmp.replace(path)
         return path
+
+
+def prefetch(feed, video=True):
+    """Заранее скачать все фоны версии, чтобы их смена была мгновенной. Вызывать не из главного потока."""
+    for b in feed.backgrounds:
+        for url in (b.image, b.theme, b.button, b.button_hover, b.video if video else ""):
+            if url:
+                try:
+                    download(url)
+                except Exception as e:
+                    print(f"prefetch: {e}", file=sys.stderr)
+                    return
